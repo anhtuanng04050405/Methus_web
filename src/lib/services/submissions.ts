@@ -1,0 +1,292 @@
+import { getSupabaseClient } from "../supabase/client";
+import { type SubmissionModel, submissionFromMap } from "../models/domain";
+
+const SELECT_WITH_INTERVIEW =
+  "*, student:profiles!student_id(*), interview_answers(*)";
+const SELECT_LEGACY = "*, student:profiles!student_id(*)";
+
+function isMissingSchemaError(error: unknown): boolean {
+  const err = error as { code?: string; message?: string } | null;
+  const msg = `${err?.code ?? ""} ${err?.message ?? String(error)}`;
+  return (
+    msg.includes("PGRST204") ||
+    msg.includes("PGRST205") ||
+    msg.includes("PGRST200") ||
+    msg.includes("42703") ||
+    msg.includes("42P01")
+  );
+}
+
+export const submissionsService = {
+  async getById(id: string): Promise<SubmissionModel | null> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from("submissions")
+      .select(SELECT_WITH_INTERVIEW)
+      .eq("id", id)
+      .maybeSingle();
+
+    if (!error) {
+      return data ? submissionFromMap(data as Record<string, unknown>) : null;
+    }
+    if (!isMissingSchemaError(error)) throw error;
+
+    const { data: fb, error: fbErr } = await supabase
+      .from("submissions")
+      .select(SELECT_LEGACY)
+      .eq("id", id)
+      .maybeSingle();
+    if (fbErr) throw fbErr;
+    return fb ? submissionFromMap(fb as Record<string, unknown>) : null;
+  },
+
+  async getByAssignment(assignmentId: string): Promise<SubmissionModel[]> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from("submissions")
+      .select(SELECT_WITH_INTERVIEW)
+      .eq("assignment_id", assignmentId)
+      .order("submitted_at", { ascending: false });
+
+    if (!error) {
+      return (data ?? []).map((r) =>
+        submissionFromMap(r as Record<string, unknown>)
+      );
+    }
+    if (!isMissingSchemaError(error)) throw error;
+
+    const { data: fb, error: fbErr } = await supabase
+      .from("submissions")
+      .select(SELECT_LEGACY)
+      .eq("assignment_id", assignmentId)
+      .order("submitted_at", { ascending: false });
+    if (fbErr) throw fbErr;
+    return (fb ?? []).map((r) =>
+      submissionFromMap(r as Record<string, unknown>)
+    );
+  },
+
+  async getByAssignments(assignmentIds: string[]): Promise<SubmissionModel[]> {
+    if (assignmentIds.length === 0) return [];
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from("submissions")
+      .select(SELECT_WITH_INTERVIEW)
+      .in("assignment_id", assignmentIds)
+      .order("submitted_at", { ascending: false });
+
+    if (!error) {
+      return (data ?? []).map((r) =>
+        submissionFromMap(r as Record<string, unknown>)
+      );
+    }
+    if (!isMissingSchemaError(error)) throw error;
+
+    const { data: fb, error: fbErr } = await supabase
+      .from("submissions")
+      .select(SELECT_LEGACY)
+      .in("assignment_id", assignmentIds)
+      .order("submitted_at", { ascending: false });
+    if (fbErr) throw fbErr;
+    return (fb ?? []).map((r) =>
+      submissionFromMap(r as Record<string, unknown>)
+    );
+  },
+
+  async getByAssignmentAndStudent(params: {
+    assignmentId: string;
+    studentId: string;
+  }): Promise<SubmissionModel | null> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from("submissions")
+      .select(SELECT_WITH_INTERVIEW)
+      .eq("assignment_id", params.assignmentId)
+      .eq("student_id", params.studentId)
+      .maybeSingle();
+
+    if (!error) {
+      return data ? submissionFromMap(data as Record<string, unknown>) : null;
+    }
+    if (!isMissingSchemaError(error)) throw error;
+
+    const { data: fb, error: fbErr } = await supabase
+      .from("submissions")
+      .select(SELECT_LEGACY)
+      .eq("assignment_id", params.assignmentId)
+      .eq("student_id", params.studentId)
+      .maybeSingle();
+    if (fbErr) throw fbErr;
+    return fb ? submissionFromMap(fb as Record<string, unknown>) : null;
+  },
+
+  async getByStudent(studentId: string): Promise<SubmissionModel[]> {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from("submissions")
+      .select("*, interview_answers(*)")
+      .eq("student_id", studentId)
+      .order("submitted_at", { ascending: false });
+
+    if (!error) {
+      return (data ?? []).map((r) =>
+        submissionFromMap(r as Record<string, unknown>)
+      );
+    }
+    if (!isMissingSchemaError(error)) throw error;
+
+    const { data: fb, error: fbErr } = await supabase
+      .from("submissions")
+      .select()
+      .eq("student_id", studentId)
+      .order("submitted_at", { ascending: false });
+    if (fbErr) throw fbErr;
+    return (fb ?? []).map((r) =>
+      submissionFromMap(r as Record<string, unknown>)
+    );
+  },
+
+  async create(params: {
+    assignmentId: string;
+    studentId: string;
+    fileUrl?: string | null;
+    content?: string | null;
+    quizAnswers?: Record<string, unknown>;
+    autoScore?: number;
+    submitReason?: string | null;
+  }): Promise<SubmissionModel> {
+    const supabase = getSupabaseClient();
+    const basePayload: Record<string, unknown> = {
+      assignment_id: params.assignmentId,
+      student_id: params.studentId,
+    };
+    if (params.fileUrl && params.fileUrl.trim()) {
+      basePayload.file_url = params.fileUrl.trim();
+    }
+    if (params.content && params.content.trim()) {
+      basePayload.content = params.content.trim();
+    }
+
+    const v2Payload: Record<string, unknown> = { ...basePayload };
+    if (params.quizAnswers !== undefined) {
+      v2Payload.quiz_answers = params.quizAnswers;
+    }
+    if (params.autoScore !== undefined) {
+      v2Payload.auto_score = params.autoScore;
+    }
+    if (params.submitReason && params.submitReason.trim()) {
+      v2Payload.submit_reason = params.submitReason.trim();
+    }
+
+    const { data, error } = await supabase
+      .from("submissions")
+      .insert(v2Payload)
+      .select()
+      .single();
+
+    if (!error) {
+      return submissionFromMap(data as Record<string, unknown>);
+    }
+    if (!isMissingSchemaError(error)) throw error;
+
+    const { data: fb, error: fbErr } = await supabase
+      .from("submissions")
+      .insert(basePayload)
+      .select()
+      .single();
+    if (fbErr) throw fbErr;
+    return submissionFromMap(fb as Record<string, unknown>);
+  },
+
+  async update(
+    id: string,
+    params: {
+      fileUrl?: string | null;
+      content?: string | null;
+      score?: number;
+      feedback?: string | null;
+      quizAnswers?: Record<string, unknown>;
+      autoScore?: number;
+      submitReason?: string | null;
+      interviewCompleted?: boolean;
+      interviewCompletedAt?: Date | null;
+      interviewScore?: number;
+      interviewAiFeedback?: string | null;
+    }
+  ): Promise<SubmissionModel> {
+    const supabase = getSupabaseClient();
+    const basePayload: Record<string, unknown> = {};
+    if (params.fileUrl !== undefined) {
+      basePayload.file_url =
+        params.fileUrl && params.fileUrl.trim() ? params.fileUrl.trim() : null;
+    }
+    if (params.content !== undefined) {
+      basePayload.content =
+        params.content && params.content.trim() ? params.content.trim() : null;
+    }
+    if (params.score !== undefined) basePayload.score = params.score;
+    if (params.feedback !== undefined) {
+      basePayload.feedback =
+        params.feedback && params.feedback.trim()
+          ? params.feedback.trim()
+          : null;
+    }
+
+    const v2Payload: Record<string, unknown> = { ...basePayload };
+    if (params.quizAnswers !== undefined) {
+      v2Payload.quiz_answers = params.quizAnswers;
+    }
+    if (params.autoScore !== undefined) v2Payload.auto_score = params.autoScore;
+    if (params.submitReason !== undefined) {
+      v2Payload.submit_reason = params.submitReason;
+    }
+    if (params.interviewCompleted !== undefined) {
+      v2Payload.interview_completed = params.interviewCompleted;
+    }
+    if (params.interviewCompletedAt) {
+      v2Payload.interview_completed_at =
+        params.interviewCompletedAt.toISOString();
+    }
+    if (params.interviewScore !== undefined) {
+      v2Payload.interview_score = params.interviewScore;
+    }
+    if (params.interviewAiFeedback !== undefined) {
+      v2Payload.interview_ai_feedback =
+        params.interviewAiFeedback && params.interviewAiFeedback.trim()
+          ? params.interviewAiFeedback.trim()
+          : null;
+    }
+
+    const { data, error } = await supabase
+      .from("submissions")
+      .update(v2Payload)
+      .eq("id", id)
+      .select(SELECT_WITH_INTERVIEW)
+      .single();
+
+    if (!error) {
+      return submissionFromMap(data as Record<string, unknown>);
+    }
+    if (!isMissingSchemaError(error)) throw error;
+
+    const { data: fb, error: fbErr } = await supabase
+      .from("submissions")
+      .update(basePayload)
+      .eq("id", id)
+      .select(SELECT_LEGACY)
+      .single();
+    if (fbErr) throw fbErr;
+    return submissionFromMap(fb as Record<string, unknown>);
+  },
+
+  async gradeSubmission(
+    id: string,
+    params: { score: number; feedback?: string; interviewScore?: number }
+  ): Promise<SubmissionModel> {
+    return this.update(id, {
+      score: params.score,
+      feedback: params.feedback ?? "",
+      interviewScore: params.interviewScore,
+    });
+  },
+};
