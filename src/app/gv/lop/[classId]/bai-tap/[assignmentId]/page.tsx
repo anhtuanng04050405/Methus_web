@@ -4,12 +4,14 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowLeft,
   Brain,
   CalendarClock,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Download,
   Edit3,
   Eye,
@@ -17,6 +19,7 @@ import {
   ListOrdered,
   Loader2,
   PlusSquare,
+  RotateCcw,
   Save,
   Settings2,
   Sparkles,
@@ -86,8 +89,10 @@ export default function LecturerAssignmentDetailPage() {
   const [scCountStr, setScCountStr] = useState("");
   const [tfCountStr, setTfCountStr] = useState("");
 
-  const [configExpanded, setConfigExpanded] = useState(true);
+  const [configExpanded, setConfigExpanded] = useState(false);
   const [questionListExpanded, setQuestionListExpanded] = useState(false);
+  const [reimportExpanded, setReimportExpanded] = useState(false);
+  const [reimportConfirmOpen, setReimportConfirmOpen] = useState(false);
   const [isSavingSchedule, setIsSavingSchedule] = useState(false);
   const [isImportingDocx, setIsImportingDocx] = useState(false);
 
@@ -145,12 +150,29 @@ export default function LecturerAssignmentDetailPage() {
   const parseDistributionDraft = (questions: ExamQuestion[]) => {
     const rawSc = scCountStr.trim();
     const rawTf = tfCountStr.trim();
-    if (!rawSc && !rawTf) {
+    if (questions.length === 0) {
       return { questionsPerExam: null, trueFalseCount: null, error: null };
     }
+
     const scPool = questions.filter((q) => !isTrueFalseQuestion(q)).length;
     const tfPool = questions.filter((q) => isTrueFalseQuestion(q)).length;
-    const parsedSc = rawSc === "" ? 0 : Number.parseInt(rawSc, 10);
+
+    if (rawSc === "") {
+      return {
+        questionsPerExam: null,
+        trueFalseCount: null,
+        error: "Vui lòng nhập số câu hỏi trắc nghiệm (nhập 0 nếu không dùng).",
+      };
+    }
+    if (rawTf === "") {
+      return {
+        questionsPerExam: null,
+        trueFalseCount: null,
+        error: "Vui lòng nhập số câu hỏi Đúng/Sai (nhập 0 nếu không dùng).",
+      };
+    }
+
+    const parsedSc = Number.parseInt(rawSc, 10);
     if (Number.isNaN(parsedSc) || parsedSc < 0) {
       return {
         questionsPerExam: null,
@@ -158,14 +180,15 @@ export default function LecturerAssignmentDetailPage() {
         error: "Số câu hỏi trắc nghiệm phải là số nguyên không âm.",
       };
     }
-    if (questions.length > 0 && parsedSc > scPool) {
+    if (parsedSc > scPool) {
       return {
         questionsPerExam: null,
         trueFalseCount: null,
         error: `Số câu hỏi trắc nghiệm (${parsedSc}) vượt quá ngân hàng hiện có (${scPool} câu).`,
       };
     }
-    const parsedTf = rawTf === "" ? 0 : Number.parseInt(rawTf, 10);
+
+    const parsedTf = Number.parseInt(rawTf, 10);
     if (Number.isNaN(parsedTf) || parsedTf < 0) {
       return {
         questionsPerExam: null,
@@ -173,19 +196,20 @@ export default function LecturerAssignmentDetailPage() {
         error: "Số câu Đúng / Sai phải là số nguyên không âm.",
       };
     }
-    if (questions.length > 0 && parsedTf > tfPool) {
+    if (parsedTf > tfPool) {
       return {
         questionsPerExam: null,
         trueFalseCount: null,
         error: `Số câu Đúng / Sai (${parsedTf}) vượt quá ngân hàng hiện có (${tfPool} câu).`,
       };
     }
+
     const total = parsedSc + parsedTf;
-    if (total <= 0) {
+    if (total < 1) {
       return {
         questionsPerExam: null,
         trueFalseCount: null,
-        error: "Tổng số câu hỏi trong 1 đề phải lớn hơn 0.",
+        error: "Tổng số câu hỏi cho mỗi kíp thi phải lớn hơn hoặc bằng 1.",
       };
     }
     return { questionsPerExam: total, trueFalseCount: parsedTf, error: null };
@@ -382,16 +406,21 @@ export default function LecturerAssignmentDetailPage() {
           ? { label: "Đã đóng", cls: "bg-[#FEE2E2] text-[#B91C1C]" }
           : { label: "Đang mở", cls: "bg-[#DCFCE7] text-[#15803D]" };
 
-  const bothCountsEmpty = !scCountStr.trim() && !tfCountStr.trim();
-  const draftSc = bothCountsEmpty
-    ? scPool
-    : Math.min(scPool, Math.max(0, Number.parseInt(scCountStr, 10) || 0));
-  const draftTf = bothCountsEmpty
-    ? tfPool
-    : Math.min(tfPool, Math.max(0, Number.parseInt(tfCountStr, 10) || 0));
+  const hasFilledCounts =
+    scCountStr.trim() !== "" && tfCountStr.trim() !== "";
+  const draftSc =
+    scCountStr.trim() === ""
+      ? 0
+      : Math.min(scPool, Math.max(0, Number.parseInt(scCountStr, 10) || 0));
+  const draftTf =
+    tfCountStr.trim() === ""
+      ? 0
+      : Math.min(tfPool, Math.max(0, Number.parseInt(tfCountStr, 10) || 0));
   const draftTotal = draftSc + draftTf;
   const scorePerQuestion =
-    draftTotal > 0 ? (assignment.maxScore / draftTotal).toFixed(2) : null;
+    hasFilledCounts && draftTotal >= 1
+      ? (assignment.maxScore / draftTotal).toFixed(2)
+      : null;
 
   const scoredCount = submissions.filter(
     (s) => resolveSubmissionScore(s, examConfig, assignment.maxScore) != null
@@ -585,52 +614,108 @@ export default function LecturerAssignmentDetailPage() {
                     </div>
 
                     <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto]">
-                      <button
-                        type="button"
-                        disabled={isImportingDocx}
-                        onClick={() => replaceDocxRef.current?.click()}
-                        className="flex items-center gap-3 rounded-2xl border border-[#B7D8BA] bg-[#EDF6ED] p-3.5 text-left transition hover:bg-[#E1F1E1] disabled:opacity-60"
-                      >
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1B3B2E] text-white">
-                          {isImportingDocx ? (
-                            <Loader2 className="h-5 w-5 animate-spin" />
-                          ) : (
-                            <Upload className="h-5 w-5" />
+                      {questions.length === 0 ? (
+                        <button
+                          type="button"
+                          disabled={isImportingDocx}
+                          onClick={() => replaceDocxRef.current?.click()}
+                          className="flex items-center gap-3 rounded-2xl border border-[#B7D8BA] bg-[#EDF6ED] p-3.5 text-left transition hover:bg-[#E1F1E1] disabled:opacity-60"
+                        >
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1B3B2E] text-white">
+                            {isImportingDocx ? (
+                              <Loader2 className="h-5 w-5 animate-spin" />
+                            ) : (
+                              <Upload className="h-5 w-5" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-[#1B3B2E]">
+                              Nhập đề trắc nghiệm từ file Word
+                            </p>
+                            <p className="truncate text-xs text-[#50635D]">
+                              {isImportingDocx
+                                ? "Đang đọc câu hỏi..."
+                                : "Chọn file Word (.docx)"}
+                            </p>
+                          </div>
+                        </button>
+                      ) : (
+                        <div className="overflow-hidden rounded-2xl border border-[#B7D8BA] bg-[#EDF6ED]">
+                          <div className="flex items-stretch">
+                            <button
+                              type="button"
+                              disabled={isImportingDocx}
+                              onClick={() => appendDocxRef.current?.click()}
+                              className="flex min-w-0 flex-1 items-center gap-3 p-3.5 text-left transition hover:bg-[#E1F1E1] disabled:opacity-60"
+                            >
+                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1B3B2E] text-white">
+                                {isImportingDocx ? (
+                                  <Loader2 className="h-5 w-5 animate-spin" />
+                                ) : (
+                                  <PlusSquare className="h-5 w-5" />
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-sm font-bold text-[#1B3B2E]">
+                                  Thêm câu hỏi từ file Word
+                                </p>
+                                <p className="truncate text-xs text-[#50635D]">
+                                  {isImportingDocx
+                                    ? "Đang đọc câu hỏi..."
+                                    : examConfig.sourceFileName
+                                      ? `Đã tải: ${examConfig.sourceFileName}`
+                                      : "Chọn file Word (.docx) để bổ sung"}
+                                </p>
+                              </div>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={isImportingDocx}
+                              onClick={() => setReimportExpanded((v) => !v)}
+                              title={
+                                reimportExpanded
+                                  ? "Thu gọn tuỳ chọn"
+                                  : "Mở rộng tuỳ chọn nhập lại đề"
+                              }
+                              aria-label="Mở rộng tuỳ chọn nhập lại đề"
+                              className="flex items-center justify-center border-l border-[#B7D8BA] px-3.5 text-[#1B3B2E] transition hover:bg-[#DCEFD9] disabled:opacity-60"
+                            >
+                              {reimportExpanded ? (
+                                <ChevronUp className="h-5 w-5" />
+                              ) : (
+                                <ChevronDown className="h-5 w-5" />
+                              )}
+                            </button>
+                          </div>
+
+                          {reimportExpanded && (
+                            <div className="border-t border-[#B7D8BA] bg-[#EDF6ED] px-3.5 py-2.5">
+                              <button
+                                type="button"
+                                disabled={isImportingDocx}
+                                onClick={() => setReimportConfirmOpen(true)}
+                                className="flex w-full items-center gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2 text-left text-xs font-bold text-[#B91C1C] transition hover:bg-[#FEE2E2] disabled:opacity-60"
+                              >
+                                <RotateCcw className="h-4 w-4 shrink-0" />
+                                <span>
+                                  Nhập lại đề trắc nghiệm từ file Word
+                                </span>
+                              </button>
+                            </div>
                           )}
                         </div>
-                        <div className="min-w-0">
-                          <p className="text-sm font-bold text-[#1B3B2E]">
-                            Nhập đề trắc nghiệm từ file Word
-                          </p>
-                          <p className="truncate text-xs text-[#50635D]">
-                            {isImportingDocx
-                              ? "Đang đọc câu hỏi..."
-                              : examConfig.sourceFileName
-                                ? `Đã tải: ${examConfig.sourceFileName}`
-                                : "Chọn file Word (.docx)"}
-                          </p>
-                        </div>
-                      </button>
+                      )}
 
                       <a
                         href="/templates/cauhoi_mau.docx"
                         download="cauhoi_mau.docx"
-                        className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-[#E2E8E4] bg-[#F7F9F7] px-5 py-3 text-xs font-bold text-[#1B3B2E] transition hover:bg-[#EDF6ED]"
+                        className="flex flex-col items-center justify-center gap-1 self-start rounded-2xl border border-[#E2E8E4] bg-[#F7F9F7] px-5 py-3.5 text-xs font-bold text-[#1B3B2E] transition hover:bg-[#EDF6ED]"
                       >
                         <Download className="h-5 w-5" />
                         Tải file mẫu
                       </a>
                     </div>
-
-                    <button
-                      type="button"
-                      disabled={isImportingDocx}
-                      onClick={() => appendDocxRef.current?.click()}
-                      className="mt-2.5 inline-flex items-center gap-2 rounded-xl border border-[#E2E8E4] bg-white px-4 py-2 text-xs font-bold text-[#1B3B2E] transition hover:bg-[#EDF6ED] disabled:opacity-60"
-                    >
-                      <PlusSquare className="h-4 w-4" />
-                      Thêm câu hỏi từ file Word
-                    </button>
                   </div>
 
                   <hr className="border-[#E2E8E4]" />
@@ -656,15 +741,19 @@ export default function LecturerAssignmentDetailPage() {
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div>
                         <label className="mb-1 block text-xs font-bold text-[#111827]">
-                          Số câu hỏi trắc nghiệm
+                          Số câu hỏi trắc nghiệm{" "}
+                          {questions.length > 0 && (
+                            <span className="text-[#DC2626]">*</span>
+                          )}
                         </label>
                         <input
                           type="number"
                           min={0}
                           max={scPool}
+                          required={questions.length > 0}
                           value={scCountStr}
                           onChange={(e) => setScCountStr(e.target.value)}
-                          placeholder="Để trống = lấy tất cả"
+                          placeholder="Bắt buộc nhập (VD: 10)"
                           className="w-full rounded-xl border border-[#CFD8D3] bg-[#F9FAFB] px-3.5 py-2 text-sm outline-none focus:border-[#1B3B2E] focus:bg-white"
                         />
                         {questions.length > 0 && (
@@ -676,15 +765,19 @@ export default function LecturerAssignmentDetailPage() {
 
                       <div>
                         <label className="mb-1 block text-xs font-bold text-[#111827]">
-                          Số câu Đúng/Sai
+                          Số câu Đúng/Sai{" "}
+                          {questions.length > 0 && (
+                            <span className="text-[#DC2626]">*</span>
+                          )}
                         </label>
                         <input
                           type="number"
                           min={0}
                           max={tfPool}
+                          required={questions.length > 0}
                           value={tfCountStr}
                           onChange={(e) => setTfCountStr(e.target.value)}
-                          placeholder="Để trống = lấy tất cả"
+                          placeholder="Bắt buộc nhập (VD: 0)"
                           className="w-full rounded-xl border border-[#CFD8D3] bg-[#F9FAFB] px-3.5 py-2 text-sm outline-none focus:border-[#1B3B2E] focus:bg-white"
                         />
                         {questions.length > 0 && (
@@ -696,15 +789,30 @@ export default function LecturerAssignmentDetailPage() {
                     </div>
 
                     {questions.length > 0 && (
-                      <div className="rounded-xl border border-[#B7D8BA] bg-[#EDF6ED] p-3.5 text-xs">
-                        <p className="font-bold text-[#1B3B2E]">
-                          Cơ cấu 1 đề: {draftTotal} câu ({draftSc} Trắc nghiệm •{" "}
-                          {draftTf} Đúng / Sai)
-                        </p>
-                        {scorePerQuestion && (
-                          <p className="mt-1 text-[#50635D]">
-                            Điểm chia đều: {scorePerQuestion} điểm/câu (Đúng /
-                            Sai chỉ được điểm khi đúng hết).
+                      <div
+                        className={`rounded-xl border p-3.5 text-xs ${
+                          hasFilledCounts && draftTotal >= 1
+                            ? "border-[#B7D8BA] bg-[#EDF6ED]"
+                            : "border-[#FDE68A] bg-[#FFFBEB]"
+                        }`}
+                      >
+                        {hasFilledCounts && draftTotal >= 1 ? (
+                          <>
+                            <p className="font-bold text-[#1B3B2E]">
+                              Cơ cấu 1 đề: {draftTotal} câu ({draftSc} Trắc
+                              nghiệm • {draftTf} Đúng / Sai)
+                            </p>
+                            {scorePerQuestion && (
+                              <p className="mt-1 text-[#50635D]">
+                                Điểm chia đều: {scorePerQuestion} điểm/câu (Đúng
+                                / Sai chỉ được điểm khi đúng hết).
+                              </p>
+                            )}
+                          </>
+                        ) : (
+                          <p className="font-semibold text-[#92400E]">
+                            Vui lòng nhập đầy đủ số câu hỏi trắc nghiệm và số
+                            câu Đúng/Sai (tổng số câu mỗi kíp thi phải ≥ 1).
                           </p>
                         )}
                       </div>
@@ -1027,6 +1135,47 @@ export default function LecturerAssignmentDetailPage() {
           </div>
         )}
       </div>
+
+      {/* Confirm Re-import Word Dialog */}
+      <Modal
+        open={reimportConfirmOpen}
+        onClose={() => setReimportConfirmOpen(false)}
+        title="Cảnh báo nhập lại đề trắc nghiệm"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setReimportConfirmOpen(false)}
+              className="rounded-xl px-4 py-2 text-sm font-semibold text-[#50635D] hover:bg-[#F3F6F4]"
+            >
+              Huỷ
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setReimportConfirmOpen(false);
+                setReimportExpanded(false);
+                replaceDocxRef.current?.click();
+              }}
+              className="rounded-xl bg-[#DC2626] px-4 py-2 text-sm font-bold text-white hover:bg-[#B91C1C]"
+            >
+              Xác nhận nhập lại
+            </button>
+          </>
+        }
+      >
+        <div className="flex items-start gap-3">
+          <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0 text-[#DC2626]" />
+          <p className="text-sm leading-relaxed text-[#374151]">
+            Thao tác <strong>Nhập lại đề trắc nghiệm từ file Word</strong> sẽ{" "}
+            <strong className="text-[#B91C1C]">
+              xoá toàn bộ {questions.length} câu hỏi hiện có
+            </strong>{" "}
+            trong ngân hàng của kíp thi này và thay thế bằng danh sách câu hỏi
+            từ file Word mới. Bạn có chắc chắn muốn tiếp tục không?
+          </p>
+        </div>
+      </Modal>
 
       {/* Submission Detail Modal */}
       <Modal
