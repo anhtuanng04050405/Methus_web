@@ -17,10 +17,7 @@ import {
   getStudentCodeText,
 } from "@/lib/models/domain";
 import type { InterviewQuestionRecord } from "@/lib/models/interview";
-import {
-  encodeQuizSubmissionContent,
-  resolveQuizDataFromSubmission,
-} from "@/lib/models/exam";
+import { resolveQuizDataFromSubmission } from "@/lib/models/exam";
 import { assignmentsService } from "@/lib/services/assignments";
 import { submissionsService } from "@/lib/services/submissions";
 import { interviewAnswersService } from "@/lib/services/interview-answers";
@@ -93,23 +90,7 @@ export default function LecturerInterviewReviewPage() {
 
     setIsSaving(true);
     try {
-      const resolved = resolveQuizDataFromSubmission(submission) ?? {
-        answers: {},
-        trueFalseAnswers: {},
-        selectedQuestionNumbers: [],
-        note: "",
-        autoSubmitted: false,
-        interviewCompleted: true,
-        interviewRecords: [],
-      };
-      const updatedData = {
-        ...resolved,
-        interviewCompleted: true,
-        interviewScore: score,
-        interviewRecords: records,
-      };
       const updatedSub = await submissionsService.update(submission.id, {
-        content: encodeQuizSubmissionContent(updatedData),
         interviewCompleted: true,
         interviewScore: score,
       });
@@ -155,22 +136,8 @@ export default function LecturerInterviewReviewPage() {
           : r
       );
 
-      const resolved = resolveQuizDataFromSubmission(submission) ?? {
-        answers: {},
-        trueFalseAnswers: {},
-        selectedQuestionNumbers: [],
-        note: "",
-        autoSubmitted: false,
-        interviewCompleted: false,
-        interviewRecords: [],
-      };
-      const updatedSub = await submissionsService.update(submission.id, {
-        content: encodeQuizSubmissionContent({
-          ...resolved,
-          interviewRecords: nextRecords,
-        }),
-      });
-      setSubmission(updatedSub);
+      const latestSub = await submissionsService.getById(submission.id);
+      if (latestSub) setSubmission(latestSub);
       setRecords(nextRecords);
       setReviewRecord(null);
       toast.showSuccess("Đã lưu đánh giá câu vấn đáp.");

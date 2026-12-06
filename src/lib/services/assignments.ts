@@ -1,6 +1,25 @@
 import { getSupabaseClient } from "../supabase/client";
 import { type AssignmentModel, assignmentFromMap } from "../models/domain";
 
+function serializeDescriptionForDb(description?: string | null): unknown {
+  if (description == null) return null;
+  const trimmed = description.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return Object.keys(parsed as Record<string, unknown>).length === 0
+          ? null
+          : parsed;
+      }
+    } catch {
+      // Fall back to wrapping plain text as {"note": ...}
+    }
+  }
+  return { note: trimmed };
+}
+
 export const assignmentsService = {
   async getAll(): Promise<AssignmentModel[]> {
     const supabase = getSupabaseClient();
@@ -69,8 +88,9 @@ export const assignmentsService = {
     if (params.assignmentCode != null) {
       payload.assignment_code = params.assignmentCode;
     }
-    if (params.description && params.description.trim()) {
-      payload.description = params.description.trim();
+    const serializedDescription = serializeDescriptionForDb(params.description);
+    if (serializedDescription != null) {
+      payload.description = serializedDescription;
     }
     if (params.dueDate) {
       payload.due_date = params.dueDate.toISOString();
@@ -99,10 +119,7 @@ export const assignmentsService = {
     const basePayload: Record<string, unknown> = {};
     if (params.title !== undefined) basePayload.title = params.title.trim();
     if (params.description !== undefined) {
-      basePayload.description =
-        params.description && params.description.trim()
-          ? params.description.trim()
-          : null;
+      basePayload.description = serializeDescriptionForDb(params.description);
     }
     if (params.clearDueDate) {
       basePayload.due_date = null;

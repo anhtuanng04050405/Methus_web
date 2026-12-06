@@ -24,6 +24,7 @@ import {
   SUBMIT_REASON_MANUAL,
   SUBMIT_REASON_TIMEOUT,
   computeExamDeadlineFrom,
+  encodeQuizAnswersPayload,
   encodeQuizSubmissionContent,
   evaluateQuizSubmission,
   generateAttemptQuestions,
@@ -136,15 +137,7 @@ export default function StudentExamTakingPage() {
             assignmentId: curAssignment.id,
             studentId: profile.id,
             content: encodeQuizSubmissionContent(finalData),
-            quizAnswers: {
-              answers: finalData.answers,
-              ...(Object.keys(curTf).length > 0
-                ? { trueFalseAnswers: curTf }
-                : {}),
-              ...(selectedNumbers.length > 0
-                ? { questionNumbers: selectedNumbers }
-                : {}),
-            },
+            quizAnswers: encodeQuizAnswersPayload(finalData),
             autoScore: evalResult.autoScore,
             submitReason: effectiveReason,
           });

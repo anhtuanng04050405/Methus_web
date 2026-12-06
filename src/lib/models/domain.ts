@@ -283,12 +283,19 @@ export function assignmentFromMap(
       )
     : [];
 
+  const rawDesc = map.description;
+  let parsedDescription: string | null = null;
+  if (rawDesc != null) {
+    parsedDescription =
+      typeof rawDesc === "object" ? JSON.stringify(rawDesc) : String(rawDesc);
+  }
+
   return {
     id: String(map.id ?? ""),
     assignmentCode: parseIntOrNull(map.assignment_code),
     classId: String(map.class_id ?? ""),
     title: String(map.title ?? ""),
-    description: map.description != null ? String(map.description) : null,
+    description: parsedDescription,
     questionsJson,
     dueDate: parseDateOrNull(map.due_date),
     maxScore: parseFloatOrNull(map.max_score) ?? 10.0,
@@ -304,7 +311,7 @@ export interface SubmissionModel {
   studentId: string;
   fileUrl?: string | null;
   content?: string | null;
-  quizAnswers?: Record<string, unknown> | null;
+  quizAnswers?: unknown;
   autoScore?: number | null;
   submitReason?: string | null;
   score?: number | null;
@@ -354,8 +361,9 @@ export function submissionFromMap(
     studentId: String(map.student_id ?? ""),
     fileUrl: map.file_url != null ? String(map.file_url) : null,
     content: parsedContent,
-    quizAnswers:
-      rawQuiz && typeof rawQuiz === "object" && !Array.isArray(rawQuiz)
+    quizAnswers: Array.isArray(rawQuiz)
+      ? rawQuiz
+      : rawQuiz && typeof rawQuiz === "object"
         ? (rawQuiz as Record<string, unknown>)
         : null,
     autoScore: parseFloatOrNull(map.auto_score),

@@ -168,7 +168,7 @@ export const submissionsService = {
     studentId: string;
     fileUrl?: string | null;
     content?: string | null;
-    quizAnswers?: Record<string, unknown>;
+    quizAnswers?: unknown;
     autoScore?: number;
     submitReason?: string | null;
   }): Promise<SubmissionModel> {
@@ -223,7 +223,7 @@ export const submissionsService = {
       content?: string | null;
       score?: number;
       feedback?: string | null;
-      quizAnswers?: Record<string, unknown>;
+      quizAnswers?: unknown;
       autoScore?: number;
       submitReason?: string | null;
       interviewCompleted?: boolean;

@@ -15,7 +15,6 @@ import type { AssignmentModel, SubmissionModel } from "@/lib/models/domain";
 import type { InterviewQuestionRecord } from "@/lib/models/interview";
 import {
   SUBMIT_REASON_LEFT_SCREEN,
-  encodeQuizSubmissionContent,
   resolveQuizDataFromSubmission,
 } from "@/lib/models/exam";
 import { assignmentsService } from "@/lib/services/assignments";
@@ -142,15 +141,7 @@ export default function StudentExamInterviewPage() {
         });
       }
 
-      const updatedData = {
-        ...parsed,
-        interviewCompleted: true,
-        interviewCompletedAt: now,
-        interviewRecords: nextRecords,
-      };
-
       await submissionsService.update(submission.id, {
-        content: encodeQuizSubmissionContent(updatedData),
         interviewCompleted: true,
         interviewCompletedAt: now,
       });

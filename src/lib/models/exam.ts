@@ -2,7 +2,6 @@ import type { AssignmentModel, SubmissionModel } from "./domain";
 import {
   type InterviewQuestionRecord,
   interviewRecordFromMap,
-  interviewRecordToMap,
 } from "./interview";
 
 export type ExamWindowStatus = "notScheduled" | "upcoming" | "open" | "closed";
@@ -298,21 +297,7 @@ export function computeExamDeadlineFrom(
 
 export function encodeExamDescription(config: AssignmentExamConfig): string {
   const trimmedNote = (config.note ?? "").trim();
-  if (
-    config.questions.length === 0 &&
-    !config.openAt &&
-    !config.closeAt &&
-    config.durationMinutes == null &&
-    !config.shuffleQuestions &&
-    config.questionsPerExam == null &&
-    config.trueFalseCount == null
-  ) {
-    return trimmedNote;
-  }
-
-  const payload: Record<string, unknown> = {
-    [EXAM_ENVELOPE_KEY]: 1,
-  };
+  const payload: Record<string, unknown> = {};
   if (trimmedNote) payload.note = trimmedNote;
   if (config.openAt) payload.openAt = config.openAt.toISOString();
   if (config.closeAt) payload.closeAt = config.closeAt.toISOString();
@@ -329,30 +314,25 @@ export function encodeExamDescription(config: AssignmentExamConfig): string {
   if (config.trueFalseCount != null && config.trueFalseCount >= 0) {
     payload.trueFalseCount = config.trueFalseCount;
   }
-  if (config.questions.length > 0) {
-    payload.questions = config.questions.map(examQuestionToMap);
-  }
+  if (Object.keys(payload).length === 0) return "";
   return JSON.stringify(payload);
 }
 
 export function parseAssignmentExamConfig(
   assignment: AssignmentModel
 ): AssignmentExamConfig {
+  const columnQuestions = assignment.questionsJson.map(examQuestionFromMap);
   const raw = (assignment.description ?? "").trim();
   if (raw.startsWith("{") && raw.endsWith("}")) {
     try {
       const decoded = JSON.parse(raw);
-      if (
-        decoded &&
-        typeof decoded === "object" &&
-        decoded[EXAM_ENVELOPE_KEY] != null
-      ) {
+      if (decoded && typeof decoded === "object" && !Array.isArray(decoded)) {
         const openAt = decoded.openAt ? new Date(String(decoded.openAt)) : null;
         const closeAt = decoded.closeAt
           ? new Date(String(decoded.closeAt))
           : assignment.dueDate ?? null;
 
-        const parsedQuestions = Array.isArray(decoded.questions)
+        const legacyQuestions = Array.isArray(decoded.questions)
           ? decoded.questions
               .filter(
                 (e: unknown): e is Record<string, unknown> =>
@@ -361,13 +341,13 @@ export function parseAssignmentExamConfig(
               .map(examQuestionFromMap)
           : [];
 
-        const fallbackQuestions =
-          parsedQuestions.length > 0
-            ? parsedQuestions
-            : assignment.questionsJson.map(examQuestionFromMap);
+        const resolvedQuestions =
+          columnQuestions.length > 0 ? columnQuestions : legacyQuestions;
+
+        const rawNote = decoded.note ?? decoded.text;
 
         return {
-          note: decoded.note != null ? String(decoded.note) : "",
+          note: rawNote != null ? String(rawNote) : "",
           openAt: openAt && !Number.isNaN(openAt.getTime()) ? openAt : null,
           closeAt: closeAt && !Number.isNaN(closeAt.getTime()) ? closeAt : null,
           durationMinutes:
@@ -376,7 +356,7 @@ export function parseAssignmentExamConfig(
               : null,
           sourceFileName:
             decoded.fileName != null ? String(decoded.fileName) : null,
-          questions: fallbackQuestions,
+          questions: resolvedQuestions,
           shuffleQuestions: decoded.shuffleQuestions === true,
           questionsPerExam:
             typeof decoded.questionsPerExam === "number"
@@ -399,7 +379,7 @@ export function parseAssignmentExamConfig(
     closeAt: assignment.dueDate ?? null,
     durationMinutes: null,
     sourceFileName: null,
-    questions: assignment.questionsJson.map(examQuestionFromMap),
+    questions: columnQuestions,
     shuffleQuestions: false,
     questionsPerExam: null,
     trueFalseCount: null,
@@ -408,41 +388,219 @@ export function parseAssignmentExamConfig(
 
 // ==================== STUDENT QUIZ SUBMISSION DATA ====================
 
+/**
+ * Lưu bài làm trắc nghiệm & đúng/sai dưới dạng mảng JSONB có thứ tự theo đúng
+ * `selectedQuestionNumbers` (VD: 32, 26, 9, ...), gộp chung đáp án trắc nghiệm
+ * (`"A"`) và đúng/sai (`{"A": true, "B": false}`) vào cùng trường `answer`.
+ */
+export function encodeQuizAnswersPayload(
+  data: StudentQuizSubmissionData
+): Record<string, unknown>[] {
+  const orderedNumbers: number[] = [];
+  const seen = new Set<number>();
+
+  for (const num of data.selectedQuestionNumbers) {
+    if (!seen.has(num)) {
+      seen.add(num);
+      orderedNumbers.push(num);
+    }
+  }
+
+  const extraNumbers: number[] = [];
+  for (const key of [
+    ...Object.keys(data.answers),
+    ...Object.keys(data.trueFalseAnswers),
+  ]) {
+    const parsed = Number.parseInt(key.trim(), 10);
+    if (!Number.isNaN(parsed) && !seen.has(parsed)) {
+      seen.add(parsed);
+      extraNumbers.push(parsed);
+    }
+  }
+  extraNumbers.sort((a, b) => a - b);
+  orderedNumbers.push(...extraNumbers);
+
+  return orderedNumbers.map((num) => {
+    const key = String(num);
+    const tfMap = data.trueFalseAnswers[key];
+    const picked = data.answers[key]?.trim();
+    let answerValue: unknown = null;
+    if (tfMap && Object.keys(tfMap).length > 0) {
+      const sorted: Record<string, boolean> = {};
+      for (const k of Object.keys(tfMap).sort()) {
+        sorted[k] = tfMap[k];
+      }
+      answerValue = sorted;
+    } else if (picked && picked.length > 0) {
+      answerValue = picked.toUpperCase();
+    }
+    return { question: num, answer: answerValue };
+  });
+}
+
+/**
+ * Chỉ lưu metadata gọn nhẹ không có cột SQL riêng vào `submissions.content` (`JSONB`).
+ * Không lặp lại `answers`, `autoScore`, `submitReason`, `interview_*` hay `interviewRecords`.
+ */
 export function encodeQuizSubmissionContent(
   data: StudentQuizSubmissionData
 ): string {
-  const payload: Record<string, unknown> = {
-    [QUIZ_SUB_ENVELOPE_KEY]: 1,
-    answers: data.answers,
-  };
-  if (Object.keys(data.trueFalseAnswers).length > 0) {
-    payload.trueFalseAnswers = data.trueFalseAnswers;
-  }
-  if (data.selectedQuestionNumbers.length > 0) {
-    payload.questionNumbers = data.selectedQuestionNumbers;
-  }
+  const payload: Record<string, unknown> = {};
+  if (data.startedAt) payload.startedAt = data.startedAt.toISOString();
   if (data.note && data.note.trim().length > 0) {
     payload.note = data.note.trim();
   }
-  if (data.autoSubmitted) payload.autoSubmitted = true;
-  if (data.submitReason && data.submitReason.trim().length > 0) {
-    payload.submitReason = data.submitReason;
-  }
-  if (data.startedAt) payload.startedAt = data.startedAt.toISOString();
-  if (data.submittedAt) payload.submittedAt = data.submittedAt.toISOString();
-  if (data.autoScore != null) payload.autoScore = data.autoScore;
-  if (data.interviewCompleted) payload.interviewCompleted = true;
-  if (data.interviewCompletedAt) {
-    payload.interviewCompletedAt = data.interviewCompletedAt.toISOString();
-  }
-  if (data.interviewScore != null) payload.interviewScore = data.interviewScore;
-  if (data.interviewAiSummary && data.interviewAiSummary.trim().length > 0) {
-    payload.interviewAiSummary = data.interviewAiSummary.trim();
-  }
-  if (data.interviewRecords.length > 0) {
-    payload.interviewRecords = data.interviewRecords.map(interviewRecordToMap);
-  }
+  if (Object.keys(payload).length === 0) return "";
   return JSON.stringify(payload);
+}
+
+function parseQuizAnswers(raw: unknown): {
+  answers: Record<string, string>;
+  trueFalseAnswers: Record<string, Record<string, boolean>>;
+  selectedQuestionNumbers: number[];
+  hasData: boolean;
+} {
+  if (raw == null) {
+    return {
+      answers: {},
+      trueFalseAnswers: {},
+      selectedQuestionNumbers: [],
+      hasData: false,
+    };
+  }
+
+  // Định dạng mảng JSONB mới: [{ "question": 32, "answer": "C" | {"A": true} | null }, ...]
+  if (Array.isArray(raw)) {
+    const answers: Record<string, string> = {};
+    const trueFalseAnswers: Record<string, Record<string, boolean>> = {};
+    const selectedQuestionNumbers: number[] = [];
+    const seen = new Set<number>();
+
+    for (const item of raw) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+      const obj = item as Record<string, unknown>;
+      const rawQ = obj.question ?? obj.number ?? obj.q;
+      const qNum =
+        typeof rawQ === "number"
+          ? Math.trunc(rawQ)
+          : Number.parseInt(String(rawQ ?? ""), 10);
+      if (Number.isNaN(qNum)) continue;
+      if (!seen.has(qNum)) {
+        seen.add(qNum);
+        selectedQuestionNumbers.push(qNum);
+      }
+
+      const qKey = String(qNum);
+      const rawAns = obj.answer;
+      if (rawAns && typeof rawAns === "object" && !Array.isArray(rawAns)) {
+        const inner: Record<string, boolean> = {};
+        for (const [optK, optV] of Object.entries(
+          rawAns as Record<string, unknown>
+        )) {
+          const cleanOpt = optK.trim().toUpperCase();
+          if (cleanOpt && typeof optV === "boolean") {
+            inner[cleanOpt] = optV;
+          }
+        }
+        if (Object.keys(inner).length > 0) {
+          trueFalseAnswers[qKey] = inner;
+        }
+      } else if (rawAns != null) {
+        const val = String(rawAns).trim().toUpperCase();
+        if (val) answers[qKey] = val;
+      }
+    }
+
+    return {
+      answers,
+      trueFalseAnswers,
+      selectedQuestionNumbers,
+      hasData: selectedQuestionNumbers.length > 0,
+    };
+  }
+
+  // Tương thích ngược định dạng object cũ
+  if (typeof raw !== "object") {
+    return {
+      answers: {},
+      trueFalseAnswers: {},
+      selectedQuestionNumbers: [],
+      hasData: false,
+    };
+  }
+
+  const obj = raw as Record<string, unknown>;
+  if (Array.isArray(obj.answers)) {
+    return parseQuizAnswers(obj.answers);
+  }
+
+  const answers: Record<string, string> = {};
+  const trueFalseAnswers: Record<string, Record<string, boolean>> = {};
+
+  if (obj.answers && typeof obj.answers === "object") {
+    for (const [k, v] of Object.entries(obj.answers as Record<string, unknown>)) {
+      const key = k.trim();
+      if (!key) continue;
+      if (v && typeof v === "object" && !Array.isArray(v)) {
+        const inner: Record<string, boolean> = {};
+        for (const [optK, optV] of Object.entries(
+          v as Record<string, unknown>
+        )) {
+          const cleanOpt = optK.trim().toUpperCase();
+          if (cleanOpt && typeof optV === "boolean") {
+            inner[cleanOpt] = optV;
+          }
+        }
+        if (Object.keys(inner).length > 0) {
+          trueFalseAnswers[key] = inner;
+        }
+      } else {
+        const val = String(v ?? "")
+          .trim()
+          .toUpperCase();
+        if (val) answers[key] = val;
+      }
+    }
+  }
+
+  if (obj.trueFalseAnswers && typeof obj.trueFalseAnswers === "object") {
+    for (const [qKey, innerVal] of Object.entries(
+      obj.trueFalseAnswers as Record<string, unknown>
+    )) {
+      const cleanQKey = qKey.trim();
+      if (!cleanQKey || !innerVal || typeof innerVal !== "object") continue;
+      const inner: Record<string, boolean> = {};
+      for (const [optK, optV] of Object.entries(
+        innerVal as Record<string, unknown>
+      )) {
+        const cleanOpt = optK.trim().toUpperCase();
+        if (cleanOpt && typeof optV === "boolean") {
+          inner[cleanOpt] = optV;
+        }
+      }
+      if (Object.keys(inner).length > 0) {
+        trueFalseAnswers[cleanQKey] = inner;
+      }
+    }
+  }
+
+  const selectedQuestionNumbers: number[] = Array.isArray(obj.questionNumbers)
+    ? obj.questionNumbers
+        .map((e: unknown) =>
+          typeof e === "number" ? Math.trunc(e) : Number.parseInt(String(e), 10)
+        )
+        .filter((n: number) => !Number.isNaN(n))
+    : [];
+
+  const hasData =
+    "answers" in obj || "trueFalseAnswers" in obj || "questionNumbers" in obj;
+
+  return {
+    answers,
+    trueFalseAnswers,
+    selectedQuestionNumbers,
+    hasData,
+  };
 }
 
 export function tryParseQuizSubmissionContent(
@@ -452,59 +610,28 @@ export function tryParseQuizSubmissionContent(
   if (!raw.startsWith("{") || !raw.endsWith("}")) return null;
   try {
     const decoded = JSON.parse(raw);
-    if (
-      !decoded ||
-      typeof decoded !== "object" ||
-      decoded[QUIZ_SUB_ENVELOPE_KEY] == null
-    ) {
+    if (!decoded || typeof decoded !== "object" || Array.isArray(decoded)) {
       return null;
     }
 
-    const answers: Record<string, string> = {};
-    if (decoded.answers && typeof decoded.answers === "object") {
-      for (const [k, v] of Object.entries(decoded.answers)) {
-        const key = k.trim();
-        const val = String(v ?? "")
-          .trim()
-          .toUpperCase();
-        if (key && val) answers[key] = val;
-      }
-    }
+    const obj = decoded as Record<string, unknown>;
+    const isQuizPayload =
+      obj[QUIZ_SUB_ENVELOPE_KEY] != null ||
+      "startedAt" in obj ||
+      "answers" in obj ||
+      "trueFalseAnswers" in obj ||
+      "questionNumbers" in obj ||
+      "autoScore" in obj ||
+      "submitReason" in obj ||
+      "interviewCompleted" in obj ||
+      "interviewRecords" in obj ||
+      "vivaCompleted" in obj ||
+      "vivaRecords" in obj;
+    if (!isQuizPayload) return null;
 
-    const trueFalseAnswers: Record<string, Record<string, boolean>> = {};
-    if (
-      decoded.trueFalseAnswers &&
-      typeof decoded.trueFalseAnswers === "object"
-    ) {
-      for (const [qKey, innerVal] of Object.entries(decoded.trueFalseAnswers)) {
-        const cleanQKey = qKey.trim();
-        if (!cleanQKey || !innerVal || typeof innerVal !== "object") continue;
-        const inner: Record<string, boolean> = {};
-        for (const [optK, optV] of Object.entries(
-          innerVal as Record<string, unknown>
-        )) {
-          const cleanOpt = optK.trim().toUpperCase();
-          if (cleanOpt && typeof optV === "boolean") {
-            inner[cleanOpt] = optV;
-          }
-        }
-        if (Object.keys(inner).length > 0) {
-          trueFalseAnswers[cleanQKey] = inner;
-        }
-      }
-    }
+    const parsedQuiz = parseQuizAnswers(obj);
 
-    const selectedQuestionNumbers: number[] = Array.isArray(
-      decoded.questionNumbers
-    )
-      ? decoded.questionNumbers
-          .map((e: unknown) =>
-            typeof e === "number" ? Math.trunc(e) : Number.parseInt(String(e), 10)
-          )
-          .filter((n: number) => !Number.isNaN(n))
-      : [];
-
-    const rawRecords = decoded.interviewRecords ?? decoded.vivaRecords;
+    const rawRecords = obj.interviewRecords ?? obj.vivaRecords;
     const interviewRecords: InterviewQuestionRecord[] = Array.isArray(rawRecords)
       ? rawRecords
           .filter(
@@ -514,10 +641,9 @@ export function tryParseQuizSubmissionContent(
           .map(interviewRecordFromMap)
       : [];
 
-    const rawCompletedAt =
-      decoded.interviewCompletedAt ?? decoded.vivaCompletedAt;
-    const rawInterviewScore = decoded.interviewScore ?? decoded.vivaScore;
-    const rawSummary = decoded.interviewAiSummary ?? decoded.vivaAiSummary;
+    const rawCompletedAt = obj.interviewCompletedAt ?? obj.vivaCompletedAt;
+    const rawInterviewScore = obj.interviewScore ?? obj.vivaScore;
+    const rawSummary = obj.interviewAiSummary ?? obj.vivaAiSummary;
 
     const parseDate = (v: unknown) => {
       if (!v) return null;
@@ -526,18 +652,17 @@ export function tryParseQuizSubmissionContent(
     };
 
     return {
-      answers,
-      trueFalseAnswers,
-      selectedQuestionNumbers,
-      note: decoded.note != null ? String(decoded.note) : "",
-      autoSubmitted: decoded.autoSubmitted === true,
-      submitReason:
-        decoded.submitReason != null ? String(decoded.submitReason) : null,
-      startedAt: parseDate(decoded.startedAt),
-      submittedAt: parseDate(decoded.submittedAt),
-      autoScore: typeof decoded.autoScore === "number" ? decoded.autoScore : null,
+      answers: parsedQuiz.answers,
+      trueFalseAnswers: parsedQuiz.trueFalseAnswers,
+      selectedQuestionNumbers: parsedQuiz.selectedQuestionNumbers,
+      note: obj.note != null ? String(obj.note) : "",
+      autoSubmitted: obj.autoSubmitted === true,
+      submitReason: obj.submitReason != null ? String(obj.submitReason) : null,
+      startedAt: parseDate(obj.startedAt),
+      submittedAt: parseDate(obj.submittedAt),
+      autoScore: typeof obj.autoScore === "number" ? obj.autoScore : null,
       interviewCompleted:
-        decoded.interviewCompleted === true || decoded.vivaCompleted === true,
+        obj.interviewCompleted === true || obj.vivaCompleted === true,
       interviewCompletedAt: parseDate(rawCompletedAt),
       interviewScore:
         typeof rawInterviewScore === "number" ? rawInterviewScore : null,
@@ -552,7 +677,11 @@ export function tryParseQuizSubmissionContent(
 export function resolveQuizDataFromSubmission(
   sub: SubmissionModel
 ): StudentQuizSubmissionData | null {
-  const parsed = tryParseQuizSubmissionContent(sub.content);
+  const parsedQuiz = parseQuizAnswers(sub.quizAnswers);
+  const parsedContent = tryParseQuizSubmissionContent(sub.content);
+  const hasSqlMeta =
+    sub.autoScore != null ||
+    (sub.submitReason != null && sub.submitReason.trim().length > 0);
   const hasSqlInterview =
     sub.interviewCompleted ||
     sub.interviewScore != null ||
@@ -560,36 +689,56 @@ export function resolveQuizDataFromSubmission(
       sub.interviewAiFeedback.trim().length > 0) ||
     sub.interviewAnswers.length > 0;
 
-  if (!parsed && !hasSqlInterview) return null;
+  if (
+    !parsedQuiz.hasData &&
+    !hasSqlMeta &&
+    !hasSqlInterview &&
+    !parsedContent
+  ) {
+    return null;
+  }
 
-  const base: StudentQuizSubmissionData = parsed ?? {
-    answers: {},
-    trueFalseAnswers: {},
-    selectedQuestionNumbers: [],
-    note: "",
-    autoSubmitted: false,
-    interviewCompleted: false,
-    interviewRecords: [],
-  };
+  const effectiveReason =
+    sub.submitReason && sub.submitReason.trim().length > 0
+      ? sub.submitReason
+      : parsedContent?.submitReason ?? null;
+  const effectiveAutoSubmitted =
+    effectiveReason === SUBMIT_REASON_TIMEOUT ||
+    effectiveReason === SUBMIT_REASON_LEFT_SCREEN ||
+    parsedContent?.autoSubmitted === true;
 
   const effectiveRecords =
     sub.interviewAnswers.length > 0
       ? sub.interviewAnswers
-      : base.interviewRecords;
+      : parsedContent?.interviewRecords ?? [];
   const effectiveSummary =
     sub.interviewAiFeedback && sub.interviewAiFeedback.trim().length > 0
       ? sub.interviewAiFeedback
-      : base.interviewAiSummary;
+      : parsedContent?.interviewAiSummary ?? null;
 
   return {
-    ...base,
-    autoScore: sub.autoScore ?? base.autoScore ?? null,
-    submitReason: sub.submitReason ?? base.submitReason ?? null,
-    interviewCompleted: sub.interviewCompleted || base.interviewCompleted,
+    answers: parsedQuiz.hasData
+      ? parsedQuiz.answers
+      : parsedContent?.answers ?? {},
+    trueFalseAnswers: parsedQuiz.hasData
+      ? parsedQuiz.trueFalseAnswers
+      : parsedContent?.trueFalseAnswers ?? {},
+    selectedQuestionNumbers:
+      parsedQuiz.selectedQuestionNumbers.length > 0
+        ? parsedQuiz.selectedQuestionNumbers
+        : parsedContent?.selectedQuestionNumbers ?? [],
+    note: parsedContent?.note ?? "",
+    autoSubmitted: effectiveAutoSubmitted,
+    submitReason: effectiveReason,
+    startedAt: parsedContent?.startedAt ?? null,
+    submittedAt: sub.submittedAt ?? parsedContent?.submittedAt ?? null,
+    autoScore: sub.autoScore ?? parsedContent?.autoScore ?? null,
+    interviewCompleted:
+      sub.interviewCompleted || parsedContent?.interviewCompleted === true,
     interviewCompletedAt:
-      sub.interviewCompletedAt ?? base.interviewCompletedAt ?? null,
-    interviewScore: sub.interviewScore ?? base.interviewScore ?? null,
-    interviewAiSummary: effectiveSummary ?? null,
+      sub.interviewCompletedAt ?? parsedContent?.interviewCompletedAt ?? null,
+    interviewScore: sub.interviewScore ?? parsedContent?.interviewScore ?? null,
+    interviewAiSummary: effectiveSummary,
     interviewRecords: effectiveRecords,
   };
 }
