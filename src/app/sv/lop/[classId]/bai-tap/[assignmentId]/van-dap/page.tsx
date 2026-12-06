@@ -121,13 +121,20 @@ export default function StudentExamInterviewPage() {
         const record: InterviewQuestionRecord = {
           submissionId: submission.id,
           number: 1,
-          question: `Giải thích & bảo vệ bài làm: ${assignment.title}`,
+          question: "Đang phát triển",
           studentAnswer: trimmed,
         };
         nextRecords =
           nextRecords.length === 0
             ? [record]
-            : [{ ...nextRecords[0], studentAnswer: trimmed }, ...nextRecords.slice(1)];
+            : [
+                {
+                  ...nextRecords[0],
+                  question: "Đang phát triển",
+                  studentAnswer: trimmed,
+                },
+                ...nextRecords.slice(1),
+              ];
 
         await interviewAnswersService.upsertAnswers({
           submissionId: submission.id,

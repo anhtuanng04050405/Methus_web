@@ -339,13 +339,21 @@ export function submissionFromMap(
     : [];
 
   const rawCompletedAt = map.interview_completed_at ?? map.viva_completed_at;
+  const rawContent = map.content;
+  let parsedContent: string | null = null;
+  if (rawContent != null) {
+    parsedContent =
+      typeof rawContent === "object"
+        ? JSON.stringify(rawContent)
+        : String(rawContent);
+  }
 
   return {
     id: String(map.id ?? ""),
     assignmentId: String(map.assignment_id ?? ""),
     studentId: String(map.student_id ?? ""),
     fileUrl: map.file_url != null ? String(map.file_url) : null,
-    content: map.content != null ? String(map.content) : null,
+    content: parsedContent,
     quizAnswers:
       rawQuiz && typeof rawQuiz === "object" && !Array.isArray(rawQuiz)
         ? (rawQuiz as Record<string, unknown>)

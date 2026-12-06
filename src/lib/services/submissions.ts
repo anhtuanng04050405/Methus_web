@@ -17,6 +17,23 @@ function isMissingSchemaError(error: unknown): boolean {
   );
 }
 
+function serializeContentForDb(content?: string | null): unknown {
+  if (content == null) return null;
+  const trimmed = content.trim();
+  if (!trimmed) return null;
+  if (
+    (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+    (trimmed.startsWith("[") && trimmed.endsWith("]"))
+  ) {
+    try {
+      return JSON.parse(trimmed) as unknown;
+    } catch {
+      // Fall back to wrapping plain text as a JSONB object
+    }
+  }
+  return { text: trimmed };
+}
+
 export const submissionsService = {
   async getById(id: string): Promise<SubmissionModel | null> {
     const supabase = getSupabaseClient();
@@ -163,8 +180,9 @@ export const submissionsService = {
     if (params.fileUrl && params.fileUrl.trim()) {
       basePayload.file_url = params.fileUrl.trim();
     }
-    if (params.content && params.content.trim()) {
-      basePayload.content = params.content.trim();
+    const serializedContent = serializeContentForDb(params.content);
+    if (serializedContent != null) {
+      basePayload.content = serializedContent;
     }
 
     const v2Payload: Record<string, unknown> = { ...basePayload };
@@ -221,8 +239,7 @@ export const submissionsService = {
         params.fileUrl && params.fileUrl.trim() ? params.fileUrl.trim() : null;
     }
     if (params.content !== undefined) {
-      basePayload.content =
-        params.content && params.content.trim() ? params.content.trim() : null;
+      basePayload.content = serializeContentForDb(params.content);
     }
     if (params.score !== undefined) basePayload.score = params.score;
     if (params.feedback !== undefined) {
