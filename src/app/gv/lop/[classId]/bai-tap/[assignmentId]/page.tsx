@@ -640,13 +640,13 @@ export default function LecturerAssignmentDetailPage() {
                           </div>
                         </button>
                       ) : (
-                        <div className="overflow-hidden rounded-2xl border border-[#B7D8BA] bg-[#EDF6ED]">
-                          <div className="flex items-stretch">
+                        <div className="flex items-stretch overflow-hidden rounded-2xl border border-[#B7D8BA] bg-[#EDF6ED]">
+                          <div className="flex min-w-0 flex-1 flex-col">
                             <button
                               type="button"
                               disabled={isImportingDocx}
                               onClick={() => appendDocxRef.current?.click()}
-                              className="flex min-w-0 flex-1 items-center gap-3 p-3.5 text-left transition hover:bg-[#E1F1E1] disabled:opacity-60"
+                              className="flex min-w-0 items-center gap-3 p-3.5 text-left transition hover:bg-[#E1F1E1] disabled:opacity-60"
                             >
                               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1B3B2E] text-white">
                                 {isImportingDocx ? (
@@ -669,41 +669,46 @@ export default function LecturerAssignmentDetailPage() {
                               </div>
                             </button>
 
-                            <button
-                              type="button"
-                              disabled={isImportingDocx}
-                              onClick={() => setReimportExpanded((v) => !v)}
-                              title={
-                                reimportExpanded
-                                  ? "Thu gọn tuỳ chọn"
-                                  : "Mở rộng tuỳ chọn nhập lại đề"
-                              }
-                              aria-label="Mở rộng tuỳ chọn nhập lại đề"
-                              className="flex items-center justify-center border-l border-[#B7D8BA] px-3.5 text-[#1B3B2E] transition hover:bg-[#DCEFD9] disabled:opacity-60"
-                            >
-                              {reimportExpanded ? (
-                                <ChevronUp className="h-5 w-5" />
-                              ) : (
-                                <ChevronDown className="h-5 w-5" />
-                              )}
-                            </button>
-                          </div>
-
-                          {reimportExpanded && (
-                            <div className="border-t border-[#B7D8BA] bg-[#EDF6ED] px-3.5 py-2.5">
+                            {reimportExpanded && (
                               <button
                                 type="button"
                                 disabled={isImportingDocx}
                                 onClick={() => setReimportConfirmOpen(true)}
-                                className="flex w-full items-center gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2 text-left text-xs font-bold text-[#B91C1C] transition hover:bg-[#FEE2E2] disabled:opacity-60"
+                                className="flex min-w-0 items-center gap-3 border-t border-[#B7D8BA] p-3.5 text-left transition hover:bg-[#E1F1E1] disabled:opacity-60"
                               >
-                                <RotateCcw className="h-4 w-4 shrink-0" />
-                                <span>
-                                  Nhập lại đề trắc nghiệm từ file Word
-                                </span>
+                                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#B91C1C]/12 text-[#B91C1C]">
+                                  <RotateCcw className="h-5 w-5" />
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-sm font-bold text-[#B91C1C]">
+                                    Nhập lại đề trắc nghiệm từ file Word
+                                  </p>
+                                  <p className="truncate text-xs text-[#50635D]">
+                                    Xoá bộ câu hỏi hiện tại và tải file mới
+                                  </p>
+                                </div>
                               </button>
-                            </div>
-                          )}
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={isImportingDocx}
+                            onClick={() => setReimportExpanded((v) => !v)}
+                            title={
+                              reimportExpanded
+                                ? "Thu gọn tuỳ chọn"
+                                : "Mở rộng tuỳ chọn nhập lại đề"
+                            }
+                            aria-label="Mở rộng tuỳ chọn nhập lại đề"
+                            className="flex shrink-0 items-center justify-center border-l border-[#B7D8BA] px-4 text-[#1B3B2E] transition hover:bg-[#DCEFD9] disabled:opacity-60"
+                          >
+                            {reimportExpanded ? (
+                              <ChevronUp className="h-5 w-5" />
+                            ) : (
+                              <ChevronDown className="h-5 w-5" />
+                            )}
+                          </button>
                         </div>
                       )}
 

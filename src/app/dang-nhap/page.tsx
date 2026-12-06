@@ -12,7 +12,7 @@ import {
   AlertCircle,
   Loader2,
 } from "lucide-react";
-import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import { getSupabaseClient } from "@/lib/supabase/client";
 import { profilesService } from "@/lib/services/profiles";
 import {
   getRoleLabel,
@@ -315,13 +315,6 @@ export default function AuthPage() {
       </header>
 
       <main className="mx-auto flex max-w-[460px] flex-col px-5 py-10">
-        {!isSupabaseConfigured && (
-          <div className="mb-4 rounded-xl border border-[#FCD34D] bg-[#FEF3C7] p-3 text-xs text-[#92400E]">
-            Chưa cấu hình NEXT_PUBLIC_SUPABASE_URL và
-            NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.
-          </div>
-        )}
-
         <div className="rounded-[20px] border border-[#E2E8E4] bg-white p-7 shadow-sm">
           {/* Logo Mark */}
           <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-[11px] bg-[#1B3B2E] font-serif text-2xl font-extrabold leading-none text-white">
