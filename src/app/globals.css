@@ -1,0 +1,60 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+:root {
+  --methus-bg: #f7f8f7;
+  --methus-surface: #ffffff;
+  --methus-mint: #edf6ed;
+  --methus-appbar: #dbeddb;
+  --methus-forest: #1b3b2e;
+  --methus-forest-hover: #142d23;
+  --methus-lime: #d4f077;
+  --methus-lime-hover: #c5e65e;
+  --methus-ink: #111827;
+  --methus-muted: #6b7280;
+  --methus-border: #e2e8e4;
+  --methus-input-border: #cfd8d3;
+  --methus-green: #16a34a;
+  --methus-red: #dc2626;
+  --methus-amber: #b45309;
+}
+
+@theme inline {
+  --color-background: var(--methus-bg);
+  --color-foreground: var(--methus-ink);
+  --font-sans: var(--font-be-vietnam), "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background-color: var(--methus-bg);
+  color: var(--methus-ink);
+  font-family: var(--font-be-vietnam), "Segoe UI", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+[role="button"] {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+/* KaTeX polish */
+.katex-display {
+  margin: 0.5rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 2px;
+}
+
+.katex {
+  font-size: 1.04em;
+}
